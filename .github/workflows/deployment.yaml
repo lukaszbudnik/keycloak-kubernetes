@@ -42,19 +42,20 @@ jobs:
 
       - name: Verify Keycloak 2-node Infinispan cluster
         run: |
-          kubectl logs -n hotel -l app=keycloak | grep -q "Received new cluster view.*(2)"
+          kubectl logs -n hotel -l app=keycloak --tail=-1 >/tmp/keycloak.log
+          grep "Received new cluster view.*(2)" /tmp/keycloak.log
 
       - name: Forward Envoy Gateway on localhost:443
         run: |
-          getent hosts auth.localhost >/dev/null 2>&1 || echo "127.0.0.1 auth.localhost api.localhost" | sudo tee -a /etc/hosts
+          echo "127.0.0.1 auth.localhost api.localhost" | sudo tee -a /etc/hosts >/dev/null
           KUBECTL_BIN=$(which kubectl)
           KUBECONFIG_PATH="${KUBECONFIG:-$HOME/.kube/config}"
           ENVOY_SVC=$(kubectl get svc -n envoy-gateway-system \
             -l gateway.envoyproxy.io/owning-gateway-name=hotel-gateway,gateway.envoyproxy.io/owning-gateway-namespace=hotel \
             -o jsonpath='{.items[0].metadata.name}')
-          nohup sudo "${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG_PATH}" \
+          sudo -b "${KUBECTL_BIN}" --kubeconfig "${KUBECONFIG_PATH}" \
             port-forward -n envoy-gateway-system "svc/${ENVOY_SVC}" 443:443 --address 127.0.0.1 \
-            </dev/null >/tmp/envoy-pf.log 2>&1 &
+            >/tmp/envoy-pf.log 2>&1
           for _ in $(seq 1 30); do
             if curl -sk https://auth.localhost/realms/hotel/.well-known/openid-configuration >/dev/null 2>&1; then
               exit 0
@@ -91,7 +92,10 @@ jobs:
         run: |
           kubectl get pods -A
           kubectl describe pods -n hotel
-          kubectl logs -n hotel --all-containers --tail=50 || true
+          for pod in $(kubectl get pods -n hotel -o name); do
+            echo "=== ${pod} ==="
+            kubectl logs -n hotel "${pod}" --all-containers --tail=50 || true
+          done
           kubectl get events -n hotel --sort-by=.lastTimestamp | tail -n 30
 
       - name: Upload Playwright report on failure
