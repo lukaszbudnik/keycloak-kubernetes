@@ -1,18 +1,92 @@
-name: Local deployment
+name: Local E2E Deployment
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  e2e:
+    name: Deploy & Playwright E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v2
+      - name: Checkout keycloak-kubernetes
+        uses: actions/checkout@v4
 
-    - name: Setup Kubernetes
-      uses: debianmaster/actions-k3s@master
-      with:
-        version: 'v1.26.0-k3s1'
+      - name: Checkout hotel-spa
+        uses: actions/checkout@v4
+        with:
+          repository: lukaszbudnik/hotel-spa
+          path: hotel-spa
 
-    - name: Deploy Keycloak
-      run: ./deploy-local-cluster.sh
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+
+      - name: Create kind Kubernetes cluster
+        uses: helm/kind-action@v1
+        with:
+          node_image: kindest/node:v1.34.0
+
+      - name: Deploy Keycloak and demo stack
+        run: ./deploy-local-cluster.sh --with-demo
+
+      - name: Verify Keycloak 2-node Infinispan cluster
+        run: |
+          kubectl logs -n hotel -l app=keycloak | grep -q "Received new cluster view.*(2)"
+
+      - name: Forward Envoy Gateway on localhost:443
+        run: |
+          ENVOY_SVC=$(kubectl get svc -n envoy-gateway-system \
+            -l gateway.envoyproxy.io/owning-gateway-name=hotel-gateway,gateway.envoyproxy.io/owning-gateway-namespace=hotel \
+            -o jsonpath='{.items[0].metadata.name}')
+          sudo -E kubectl port-forward -n envoy-gateway-system "svc/${ENVOY_SVC}" 443:443 --address 127.0.0.1 >/tmp/envoy-pf.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sk https://auth.localhost/realms/hotel/.well-known/openid-configuration >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/envoy-pf.log
+          exit 1
+
+      - name: Build and start hotel-spa
+        working-directory: hotel-spa
+        run: |
+          npm ci
+          npm run build
+          npm run preview >/tmp/hotel-spa.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -s http://localhost:5173 >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/hotel-spa.log
+          exit 1
+
+      - name: Install Playwright and run E2E tests
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

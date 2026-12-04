@@ -4,7 +4,7 @@ metadata:
   name: gateway
   labels:
     app.kubernetes.io/name: gateway
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "2.0.0"
     app.kubernetes.io/component: frontend
     app.kubernetes.io/part-of: hotel
 spec:
@@ -12,32 +12,42 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: gateway
-      app.kubernetes.io/version: "0.0.1"
       app.kubernetes.io/component: frontend
       app.kubernetes.io/part-of: hotel
   template:
     metadata:
       labels:
         app.kubernetes.io/name: gateway
-        app.kubernetes.io/version: "0.0.1"
+        app.kubernetes.io/version: "2.0.0"
         app.kubernetes.io/component: frontend
         app.kubernetes.io/part-of: hotel
     spec:
       containers:
-      - name: gateway
-        env:
-          - name: OAUTH_PUBKEY_PATH
-            value: /etc/certs/hotel.pem
-          - name: OAUTH_ISSUER
-            value: https://auth.localtest.me/realms/hotel
-        image: lukasz/haproxy-auth-gateway:2.0.0
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: iss-cert
-          mountPath: /etc/certs
-        - name: haproxy-cfg
-          mountPath: /usr/local/etc/haproxy
+        - name: gateway
+          image: lukasz/haproxy-auth-gateway:2.0.0
+          env:
+            - name: OAUTH_PUBKEY_PATH
+              value: /etc/certs/hotel.pem
+            - name: OAUTH_ISSUER
+              value: https://auth.localhost/realms/hotel
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              memory: "128Mi"
+          readinessProbe:
+            tcpSocket:
+              port: 80
+          volumeMounts:
+            - name: iss-cert
+              mountPath: /etc/certs
+              readOnly: true
+            - name: haproxy-cfg
+              mountPath: /usr/local/etc/haproxy
+              readOnly: true
       volumes:
         - name: haproxy-cfg
           configMap:
@@ -52,15 +62,13 @@ metadata:
   name: gateway
   labels:
     app.kubernetes.io/name: gateway
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "2.0.0"
     app.kubernetes.io/component: frontend
     app.kubernetes.io/part-of: hotel
 spec:
   type: ClusterIP
-  clusterIP: None
   selector:
     app.kubernetes.io/name: gateway
-    app.kubernetes.io/version: "0.0.1"
     app.kubernetes.io/component: frontend
     app.kubernetes.io/part-of: hotel
   ports:

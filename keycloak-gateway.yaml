@@ -1,0 +1,55 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eg
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: hotel-gateway
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: https-auth
+      protocol: HTTPS
+      port: 443
+      hostname: "auth.localhost"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: auth-tls-secret
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https-api
+      protocol: HTTPS
+      port: 443
+      hostname: "api.localhost"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: api-tls-secret
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak-route
+spec:
+  parentRefs:
+    - name: hotel-gateway
+      sectionName: https-auth
+  hostnames:
+    - "auth.localhost"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: keycloak
+          port: 8080
