@@ -1,169 +1,190 @@
 # keycloak-kubernetes
 
-This tutorial shows how to deploy a Keycloak cluster to Kubernetes.
+This tutorial shows how to deploy an HA **Keycloak 26** cluster on Kubernetes together with an end-to-end cloud-native OIDC/JWT demo stack:
 
-All the deployment steps together with a quick cluster test are available on YouTube: [Deploying Keycloak cluster to Kubernetes](https://www.youtube.com/watch?v=g8LVIr8KKSA&list=PLPZal7ksxNs0mgScrJxrggEayV-TPZ9sA&index=1).
+- **PostgreSQL 17 HA** managed by [CloudNativePG](https://cloudnative-pg.io/) (`cnpg`)
+- **Keycloak 26.8** clustered via `jdbc-ping` with isolated management probes on port `9000`
+- **Kubernetes Gateway API** (`Gateway` + `HTTPRoute`) powered by [Envoy Gateway](https://gateway.envoyproxy.io/)
+- **React 19 + Vite SPA** authenticating via OIDC Authorization Code + PKCE (`S256`) in [lukaszbudnik/hotel-spa](https://github.com/lukaszbudnik/hotel-spa)
+- **HAProxy JWT Auth Gateway** enforcing `RS256` signatures and Keycloak realm roles via [lukaszbudnik/haproxy-auth-gateway](https://github.com/lukaszbudnik/haproxy-auth-gateway)
+- **Mock backend microservices** (`camarero`, `cocinera`, `doncella`) via [lukaszbudnik/yosoy](https://github.com/lukaszbudnik/yosoy)
+- **Playwright E2E browser tests** in [`e2e/`](e2e/) verifying real OIDC login, SSO reload persistence, role-based `200`/`403` enforcement, and logout
 
-I also provide a cloud native demo app which contains:
+Original YouTube walkthroughs and background reading (see the **2026 updates** section below for why several 2021–2023 patterns have intentionally changed):
 
-- React front-end application authenticating with Keycloak using official Keycloak JavaScript adapter [lukaszbudnik/hotel-spa](https://github.com/lukaszbudnik/hotel-spa)
-- haproxy acting as an authentication & authorization gateway implemented by [lukaszbudnik/haproxy-auth-gateway](https://github.com/lukaszbudnik/haproxy-auth-gateway)
-- mock backend microservices implemented by [lukaszbudnik/yosoy](https://github.com/lukaszbudnik/yosoy)
-- ready-to-import Keycloak realm with predefined client, roles, and test users
+- [Deploying Keycloak cluster to Kubernetes](https://www.youtube.com/watch?v=g8LVIr8KKSA&list=PLPZal7ksxNs0mgScrJxrggEayV-TPZ9sA&index=1)
+- [Keycloak - Distributed apps end-to-end demo](https://www.youtube.com/watch?v=J42sR1t7Vt0&list=PLPZal7ksxNs0mgScrJxrggEayV-TPZ9sA&index=8)
+- [Building cloud native apps: Identity and Access Management](https://dev.to/lukaszbudnik/building-cloud-native-apps-identity-and-access-management-1e5m)
 
-The deployment and a walkthrough of the demo apps is also available on YouTube: [Keycloak - Distributed apps end-to-end demo](https://www.youtube.com/watch?v=J42sR1t7Vt0&list=PLPZal7ksxNs0mgScrJxrggEayV-TPZ9sA&index=8).
+---
 
-If you want to learn more about Keycloak see [Building cloud native apps: Identity and Access Management](https://dev.to/lukaszbudnik/building-cloud-native-apps-identity-and-access-management-1e5m).
+## What Changed Since the 2021–2023 YouTube Videos (2026 Edition)
 
-# Deploy Keycloak cluster locally
+This repository was intentionally modernized with breaking changes relative to the 2021–2023 videos because several patterns from that era are now **retired, broken, or insecure**:
 
-For local development I will use minikube. For a production-like deployment see [Deploy Keycloak cluster to AWS](#deploy-keycloak-cluster-to-aws-eks).
+| 2021–2023 Pattern | Why It Is No Longer Valid or Secure in 2026 | 2026 Replacement |
+| --- | --- | --- |
+| `auth.localtest.me` / `api.localtest.me` | Relies on a third-party public DNS server returning `127.0.0.1`, which modern corporate Wi-Fi, home routers, Pi-hole, and NextDNS drop as **DNS Rebinding Protection** attacks. | Native **RFC 6761 `*.localhost`** (`auth.localhost`, `api.localhost`) — resolves locally on macOS/Linux/Windows and browsers with zero external DNS dependency and guarantees a W3C Secure Context. |
+| Public SPA on `lukaszbudnik.github.io/hotel-spa` | Modern Chrome **Local Network Access (LNA)** blocks public internet origins from calling `127.0.0.1` loopback services, third-party cookie blocking breaks cross-site `check-sso` iframes, and whitelisting an external domain in local Keycloak `redirectUris` weakens OIDC security. | Retired GitHub Pages deployment. Run [hotel-spa](https://github.com/lukaszbudnik/hotel-spa) locally (`http://localhost:5173`) using Vite 8, React 19, and `keycloak-js` 26 with PKCE `S256` enforced on both client and realm. |
+| `kubernetes/ingress-nginx` | Officially **retired and archived read-only in March 2026** with no further security patches. | **Kubernetes Gateway API** (`Gateway` + `HTTPRoute`) backed by CNCF **Envoy Gateway**. |
+| `bitnami/postgresql-ha` Helm chart | Broadcom removed free versioned `docker.io/bitnami/*` container images in Aug/Sep 2025 (`bitnamilegacy` snapshots receive no security fixes). | **CloudNativePG (`cnpg`)** operator with official multi-arch PostgreSQL 17 images (`instances: 1` locally, `instances: 3` in production HA). |
+| Keycloak `20.0.2` (`KC_PROXY=edge`, `KEYCLOAK_ADMIN`, port `8443` probes, `--cache-stack=kubernetes`, `kubectl exec kc.sh import`) | `KC_PROXY` was **removed** in Keycloak 26; `KEYCLOAK_ADMIN*` was superseded by one-time `KC_BOOTSTRAP_ADMIN_*`; observability endpoints moved to isolated **management port `9000`**; `jdbc-ping` replaced `--cache-stack=kubernetes` as the default HA stack; `kubectl exec kc.sh import` crashed on port bind. | **Keycloak `26.8.2`** with `KC_PROXY_HEADERS=xforwarded`, `KC_HTTP_ENABLED=true`, `KC_BOOTSTRAP_ADMIN_*`, port `9000` health probes, `jdbc-ping` clustering, and declarative idempotent `--import-realm`. |
+| SAN-less `openssl` certs (`-subj "/CN=..."`) | Modern browsers, Node, and Go reject X.509 certificates without a `subjectAltName` (`ERR_CERT_COMMON_NAME_INVALID`). | `openssl` with `-addext "subjectAltName=DNS:..."` (plus automatic `mkcert` support when installed for zero browser warnings). |
+| Create React App (`react-scripts`) in `hotel-spa` | Officially sunset by the React team with 30+ unpatchable Dependabot vulnerabilities. | Vite 8 + Vitest + React 19 + `keycloak-js` 26 (`0` `npm audit` vulnerabilities). |
 
-Start and bootstrap minikube:
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    SPA["hotel-spa (React 19 + keycloak-js 26 at http://localhost:5173)"]
+    GW["Envoy Gateway (Gateway API TLS: auth.localhost & api.localhost)"]
+    KC1["Keycloak 26.8.2 Pod 1 (:8080, mgmt :9000, JGroups :7600)"]
+    KC2["Keycloak 26.8.2 Pod 2 (:8080, mgmt :9000, JGroups :7600)"]
+    PG[("CloudNativePG PostgreSQL 17")]
+    HAP["haproxy-auth-gateway (Lua RS256 + realm_access.roles)"]
+    Y1["camarero (yosoy 3.1.0)"]
+    Y2["cocinera (yosoy 3.1.0)"]
+    Y3["doncella (yosoy 3.1.0)"]
+
+    SPA -- "1. OIDC Auth Code + PKCE S256" --> GW
+    SPA -- "2. Bearer JWT API Request" --> GW
+    GW -- "auth.localhost" --> KC1
+    GW -- "auth.localhost" --> KC2
+    KC1 <-->|"jdbc-ping TCP :7600"| KC2
+    KC1 --> PG
+    KC2 --> PG
+    GW -- "api.localhost" --> HAP
+    HAP -->|"role: camarero"| Y1
+    HAP -->|"role: cocinera"| Y2
+    HAP -->|"role: doncella"| Y3
+```
+
+---
+
+## Deploy Keycloak Cluster & Demo Apps Locally
+
+### Prerequisites
+
+- `minikube` (or `kind`), `kubectl`, `helm`, `openssl`
+- Optional (recommended for interactive browser testing with trusted green HTTPS): `brew install mkcert && mkcert -install`
+- Node.js `22+` (to run `hotel-spa` and the Playwright E2E suite)
+
+### Option A: One-Command Full Deployment (Keycloak + Demo Stack)
 
 ```bash
-# start minikube
+# Start minikube
 minikube start
-minikube addons enable ingress
-# prerequisites
-helm repo add bitnami https://charts.bitnami.com/bitnami
-# when using minikube ingress addon ingress-nginx is already installed
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
-helm install ingress-nginx -n ingress-nginx --create-namespace ingress-nginx/ingress-nginx
+
+# Deploy Envoy Gateway, CloudNativePG, PostgreSQL 17, Keycloak 26 (2 replicas),
+# hotel realm, yosoy mock backends, and haproxy-auth-gateway
+./deploy-local-cluster.sh --with-demo
 ```
 
-Deploy the Keycloak cluster:
+Expose the Envoy Gateway `LoadBalancer` service on `localhost:443` in a separate terminal:
 
 ```bash
-# create dedicated namespace for our deployments
-kubectl create ns hotel
-# create TLS cert
-openssl req -x509 -sha256 -nodes -days 365 -newkey rsa:2048 -keyout auth-tls.key -out auth-tls.crt -subj "/CN=auth.localtest.me/O=hotel"
-kubectl create secret -n hotel tls auth-tls-secret --key auth-tls.key --cert auth-tls.crt
-# deploy PostgreSQL cluster - in dev we will use 1 replica, in production use the default value of 3 (or set it to even a higher value)
-helm install -n hotel keycloak-db bitnami/postgresql-ha --set postgresql.replicaCount=1
-# deploy Keycloak cluster
-kubectl apply -n hotel -f keycloak.yaml
-# create HTTPS ingress for Keycloak
-kubectl apply -n hotel -f keycloak-ingress.yaml
-```
-
-Start the tunnel.
-
-```bash
-# create tunnel
 minikube tunnel
 ```
 
-Keycloak is now available at: https://auth.localtest.me.
+Keycloak is now available at `https://auth.localhost` (bootstrap admin credentials: `admin` / `admin`), and the protected API gateway is available at `https://api.localhost`.
 
-> Note: `auth.localtest.me` points to `127.0.0.1`. In case [localtest.me](https://readme.localtest.me) is blocked on your machine you need to add an entry to `/etc/hosts` or use [minikube ingress-dns addon](https://minikube.sigs.k8s.io/docs/handbook/addons/ingress-dns/).
+> [!TIP]
+> If you did not install `mkcert`, `deploy-local-cluster.sh` generates self-signed SAN certificates with `openssl`. Before signing in interactively in Chrome/Safari, visit `https://auth.localhost` and `https://api.localhost` once and accept the self-signed certificates (or install `mkcert`, run `mkcert -install`, delete `*.crt *.key`, and re-run `./deploy-local-cluster.sh --with-demo`). Automated Playwright tests accept self-signed certificates automatically.
 
-# Install demo apps
-
-I have provided a sample Hotel SPA application which authenticates with Keycloak using official Keycloak JavaScript adapter, obtains JSON Web Token, and then uses it to talk to the protected services using HTTP Authorization Bearer mechanism.
-
-The architecture diagram looks like this:
-
-![Keycloak demo apps](keycloak-demo-apps.png?raw=true)
-
-## Import ready-to-use Keycloak realm
-
-Keycloak offers partial exports of clients and users/roles from the admin console. There is also a low level import/export functionality which can export complete realm (together with cryptographic keys). I already setup such realm with clients, roles, and test users. I also exported RSA public key in pem format.
-
-After this step a hotel realm will be setup with the following 2 users:
-
-- `julio` with password `julio` and role `camarero`
-- `angela` with password `angela` and roles `camarero`, `doncella`, and `cocinera`
-
-There will be also `react` client setup with the following settings:
-
-- `public` access type
-- `realm roles` mapper added
-- application URLs set to https://lukaszbudnik.github.io/hotel-spa/ (publicly accessible single-page application)
+### Option B: Step-by-Step Deployment
 
 ```bash
-# find first keycloak pod
-POD_NAME=$(kubectl get pods -n hotel -l app=keycloak --no-headers -o custom-columns=":metadata.name" | head -1)
-# copy realm to the pod
-cat demo/keycloak/hotel_realm.json | kubectl exec -n hotel -i $POD_NAME -- sh -c "cat > /tmp/hotel_realm.json"
-# import realm
-kubectl exec -n hotel $POD_NAME -- \
-/opt/keycloak/bin/kc.sh import --file /tmp/hotel_realm.json
-```
+# 1. Start minikube and install Envoy Gateway + CloudNativePG
+minikube start
 
-As you can see the last command starts Keycloak. That's how import/export actually works. Yes, I know... why there is no option for import/export and then exit? Look for the following messages in the log:
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+  --version v1.10.0 -n envoy-gateway-system --create-namespace
+kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=180s
 
-```
-06:57:21,510 INFO  [org.keycloak.exportimport.singlefile.SingleFileImportProvider] (ServerService Thread Pool -- 64) Full importing from file /tmp/hotel_realm.json
-06:57:25,264 INFO  [org.keycloak.exportimport.util.ImportUtils] (ServerService Thread Pool -- 64) Realm 'hotel' imported
-06:57:25,332 INFO  [org.keycloak.services] (ServerService Thread Pool -- 64) KC-SERVICES0032: Import finished successfully
-```
+kubectl apply --server-side --force-conflicts \
+  -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.2.yaml
+kubectl rollout status deployment/cnpg-controller-manager -n cnpg-system --timeout=180s
 
-At the end there will be an error about Quarkus HTTP server not being able to start. That's OK - there is already Kecloak running in this pod and we only wanted to import the test realm.
+# 2. Create namespace and SAN-enabled TLS secrets (or use mkcert)
+kubectl create namespace hotel
 
-More on import/export functionality can be found in Keycloak documentation: https://www.keycloak.org/docs/latest/server_admin/#_export_import.
+openssl req -x509 -sha256 -nodes -days 365 -newkey rsa:2048 \
+  -keyout auth.localhost.key -out auth.localhost.crt \
+  -subj "/CN=auth.localhost/O=hotel" -addext "subjectAltName=DNS:auth.localhost"
+kubectl create secret tls auth-tls-secret -n hotel \
+  --key auth.localhost.key --cert auth.localhost.crt
 
-## Deploy mock backend services
+openssl req -x509 -sha256 -nodes -days 365 -newkey rsa:2048 \
+  -keyout api.localhost.key -out api.localhost.crt \
+  -subj "/CN=api.localhost/O=hotel" -addext "subjectAltName=DNS:api.localhost"
+kubectl create secret tls api-tls-secret -n hotel \
+  --key api.localhost.key --cert api.localhost.crt
 
-Mock backend services are powered by [lukaszbudnik/yosoy](https://github.com/lukaszbudnik/yosoy). If you haven't used any mocking backend services I highly recommend using yosoy. yosoy is a perfect tool for mocking distributed systems.
+# 3. Deploy PostgreSQL 17 cluster (set instances: 3 in postgres.yaml for production HA)
+kubectl apply -n hotel -f postgres.yaml
+kubectl wait --for=condition=Ready cluster/keycloak-db -n hotel --timeout=300s
 
-There are 3 mock services available:
+# 4. Mount hotel_realm.json for declarative idempotent import and deploy Keycloak 26
+kubectl create configmap keycloak-realm-import -n hotel \
+  --from-file=hotel_realm.json=demo/keycloak/hotel_realm.json
+kubectl apply -n hotel -f keycloak.yaml
+kubectl apply -n hotel -f keycloak-gateway.yaml
+kubectl rollout status deployment/keycloak -n hotel --timeout=300s
 
-- doncella
-- cocinera
-- camarero
-
-They are all deployed as headless services and there is no way end-user can access them directly. All HTTP requests must come through API gateway.
-
-```bash
+# 5. Deploy mock backend microservices (yosoy) and haproxy-auth-gateway
 kubectl apply -n hotel -f demo/apps/hotel.yaml
+kubectl create configmap haproxy-auth-gateway-iss-cert -n hotel \
+  --from-file=demo/haproxy-auth-gateway/config/hotel.pem
+kubectl create configmap haproxy-auth-gateway-haproxy-cfg -n hotel \
+  --from-file=demo/haproxy-auth-gateway/config/haproxy.cfg
+kubectl apply -n hotel -f demo/haproxy-auth-gateway/gateway.yaml
+kubectl apply -n hotel -f demo/haproxy-auth-gateway/gateway-route.yaml
 ```
 
-## Deploy haproxy-auth-gateway
+### Preconfigured `hotel` Realm Users & ACLs
 
-Authentication and authorization is implemented by haproxy-auth-gateway project.
+The imported [`demo/keycloak/hotel_realm.json`](demo/keycloak/hotel_realm.json) creates the `hotel` realm, public OIDC client `react` (with PKCE `S256` enforced and `http://localhost:5173/*` redirect URI), and two test users:
 
-haproxy-auth-gateway is drop-in transparent authentication and authorization gateway for cloud native apps. For more information please see [lukaszbudnik/haproxy-auth-gateway](https://github.com/lukaszbudnik/haproxy-auth-gateway).
+- `julio` / `julio` — role: `camarero` (`200` on `/camarero`, `403` on `/cocinera` and `/doncella`)
+- `angela` / `angela` — roles: `camarero`, `doncella`, `cocinera` (`200` on all three endpoints)
 
-In this demo I implemented the following ACLs:
+---
 
-- `/camarero` is only allowed if JWT token is valid and contains `camarero` role
-- `/doncella` is only allowed if JWT token is valid and contains `doncella` role
-- `/cocinera` is only allowed if JWT token is valid and contains `cocinera` role
+## Run `hotel-spa` Locally
+
+Clone [lukaszbudnik/hotel-spa](https://github.com/lukaszbudnik/hotel-spa) and start the Vite dev server:
 
 ```bash
-# create configmaps
-kubectl create configmap -n hotel haproxy-auth-gateway-iss-cert --from-file=demo/haproxy-auth-gateway/config/hotel.pem
-kubectl create configmap -n hotel haproxy-auth-gateway-haproxy-cfg --from-file=demo/haproxy-auth-gateway/config/haproxy.cfg
-# deploy the gateway
-kubectl apply -n hotel -f demo/haproxy-auth-gateway/gateway.yaml
-# create HTTPS ingress for the gateway
-openssl req -x509 -sha256 -nodes -days 365 -newkey rsa:2048 -keyout api-tls.key -out api-tls.crt -subj "/CN=api.localtest.me/O=hotel"
-kubectl create secret -n hotel tls api-tls-secret --key api-tls.key --cert api-tls.crt
-kubectl apply -n hotel -f demo/haproxy-auth-gateway/gateway-ingress.yaml
+git clone https://github.com/lukaszbudnik/hotel-spa.git
+cd hotel-spa
+npm install
+npm run dev
 ```
 
-The API gateway is now available at: https://api.localtest.me.
+Open `http://localhost:5173`, sign in as `julio` or `angela`, and call the `camarero`, `cocinera`, and `doncella` microservices.
 
-## Public hotel-spa app
+---
 
-The front-end application is [lukaszbudnik/hotel-spa](https://github.com/lukaszbudnik/hotel-spa) which is a React single-page application hosted on GitHub pages: https://lukaszbudnik.github.io/hotel-spa/.
+## Run Playwright End-to-End Browser Tests
 
-Think of GitHub pages as our CDN.
+With `minikube tunnel` exposing `localhost:443` and `hotel-spa` running on `http://localhost:5173`:
 
-It uses the following configuration:
-
-```javascript
-const keycloak = new Keycloak({
-  url: "https://auth.localtest.me",
-  realm: "hotel",
-  clientId: "react",
-});
+```bash
+cd e2e
+npm install
+npx playwright install chromium
+npm test
 ```
 
-If you followed all the steps in the above tutorial the app is ready to be used: https://lukaszbudnik.github.io/hotel-spa!
+The Playwright suite ([`e2e/tests/hotel-e2e.spec.js`](e2e/tests/hotel-e2e.spec.js)) verifies:
+1. Keycloak OIDC discovery on `https://auth.localhost` and unauthenticated `403` denial on `https://api.localhost/camarero`
+2. Real browser OIDC Authorization Code + PKCE login as `julio`, SSO session persistence across `page.reload()`, `200` JSON response from `camarero` (`yosoy` pod hostname), `403` denials on `cocinera` & `doncella`, and RP-Initiated Logout
+3. Full login as `angela` and `200` responses from all three protected backend services
 
-# Deploy Keycloak cluster to AWS EKS
+---
 
-The tutorial was moved to separate page: [Deploy Keycloak cluster to AWS EKS](aws-eks-deployment.md).
+## Deploy Keycloak Cluster to AWS EKS
+
+See the modernized AWS EKS reference guide: [Deploy Keycloak cluster to AWS EKS](aws-eks-deployment.md).

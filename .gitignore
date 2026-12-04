@@ -5,3 +5,7 @@ TEST.md
 test.sh
 keycloak-eks.yaml
 keycloak-ingress-eks.yaml
+e2e/node_modules
+e2e/test-results
+e2e/playwright-report
+e2e/blob-report

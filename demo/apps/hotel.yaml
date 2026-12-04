@@ -4,7 +4,7 @@ metadata:
   name: camarero
   labels:
     app.kubernetes.io/name: camarero
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
 spec:
@@ -12,37 +12,39 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: camarero
-      app.kubernetes.io/version: "0.0.1"
       app.kubernetes.io/component: api
       app.kubernetes.io/part-of: hotel
   template:
     metadata:
       labels:
         app.kubernetes.io/name: camarero
-        app.kubernetes.io/version: "0.0.1"
+        app.kubernetes.io/version: "3.1.0"
         app.kubernetes.io/component: api
         app.kubernetes.io/part-of: hotel
     spec:
       containers:
-      - name: yosoy
-        image: lukasz/yosoy:2.0.3
-        resources:
+        - name: yosoy
+          image: lukasz/yosoy:3.1.0
+          resources:
             requests:
-              memory: "4Mi"
-              cpu: "50m"
+              memory: "16Mi"
+              cpu: "25m"
             limits:
-              memory: "8Mi"
+              memory: "64Mi"
               cpu: "100m"
-        env:
-          - name: YOSOY_SHOW_ENVS
-            value: "true"
-          - name: YOSOY_SHOW_FILES
-            value: "/etc/podinfo/labels,/etc/podinfo/annotations"
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: podinfo
-          mountPath: /etc/podinfo
+          env:
+            - name: YOSOY_SHOW_ENVS
+              value: "true"
+            - name: YOSOY_SHOW_FILES
+              value: "/etc/podinfo/labels,/etc/podinfo/annotations"
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+          volumeMounts:
+            - name: podinfo
+              mountPath: /etc/podinfo
       volumes:
         - name: podinfo
           downwardAPI:
@@ -60,15 +62,13 @@ metadata:
   name: camarero
   labels:
     app.kubernetes.io/name: camarero
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
 spec:
   type: ClusterIP
-  clusterIP: None
   selector:
     app.kubernetes.io/name: camarero
-    app.kubernetes.io/version: "0.0.1"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
   ports:
@@ -81,7 +81,7 @@ metadata:
   name: cocinera
   labels:
     app.kubernetes.io/name: cocinera
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
 spec:
@@ -89,37 +89,39 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: cocinera
-      app.kubernetes.io/version: "0.0.1"
       app.kubernetes.io/component: api
       app.kubernetes.io/part-of: hotel
   template:
     metadata:
       labels:
         app.kubernetes.io/name: cocinera
-        app.kubernetes.io/version: "0.0.1"
+        app.kubernetes.io/version: "3.1.0"
         app.kubernetes.io/component: api
         app.kubernetes.io/part-of: hotel
     spec:
       containers:
-      - name: yosoy
-        image: lukasz/yosoy:2.0.3
-        resources:
+        - name: yosoy
+          image: lukasz/yosoy:3.1.0
+          resources:
             requests:
-              memory: "4Mi"
-              cpu: "50m"
+              memory: "16Mi"
+              cpu: "25m"
             limits:
-              memory: "8Mi"
+              memory: "64Mi"
               cpu: "100m"
-        env:
-          - name: YOSOY_SHOW_ENVS
-            value: "true"
-          - name: YOSOY_SHOW_FILES
-            value: "/etc/podinfo/labels,/etc/podinfo/annotations"
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: podinfo
-          mountPath: /etc/podinfo
+          env:
+            - name: YOSOY_SHOW_ENVS
+              value: "true"
+            - name: YOSOY_SHOW_FILES
+              value: "/etc/podinfo/labels,/etc/podinfo/annotations"
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+          volumeMounts:
+            - name: podinfo
+              mountPath: /etc/podinfo
       volumes:
         - name: podinfo
           downwardAPI:
@@ -137,15 +139,13 @@ metadata:
   name: cocinera
   labels:
     app.kubernetes.io/name: cocinera
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
 spec:
   type: ClusterIP
-  clusterIP: None
   selector:
     app.kubernetes.io/name: cocinera
-    app.kubernetes.io/version: "0.0.1"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
   ports:
@@ -158,7 +158,7 @@ metadata:
   name: doncella
   labels:
     app.kubernetes.io/name: doncella
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
 spec:
@@ -166,37 +166,39 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: doncella
-      app.kubernetes.io/version: "0.0.1"
       app.kubernetes.io/component: api
       app.kubernetes.io/part-of: hotel
   template:
     metadata:
       labels:
         app.kubernetes.io/name: doncella
-        app.kubernetes.io/version: "0.0.1"
+        app.kubernetes.io/version: "3.1.0"
         app.kubernetes.io/component: api
         app.kubernetes.io/part-of: hotel
     spec:
       containers:
-      - name: yosoy
-        image: lukasz/yosoy:2.0.3
-        resources:
+        - name: yosoy
+          image: lukasz/yosoy:3.1.0
+          resources:
             requests:
-              memory: "4Mi"
-              cpu: "50m"
+              memory: "16Mi"
+              cpu: "25m"
             limits:
-              memory: "8Mi"
+              memory: "64Mi"
               cpu: "100m"
-        env:
-          - name: YOSOY_SHOW_ENVS
-            value: "true"
-          - name: YOSOY_SHOW_FILES
-            value: "/etc/podinfo/labels,/etc/podinfo/annotations"
-        ports:
-        - containerPort: 80
-        volumeMounts:
-        - name: podinfo
-          mountPath: /etc/podinfo
+          env:
+            - name: YOSOY_SHOW_ENVS
+              value: "true"
+            - name: YOSOY_SHOW_FILES
+              value: "/etc/podinfo/labels,/etc/podinfo/annotations"
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+          volumeMounts:
+            - name: podinfo
+              mountPath: /etc/podinfo
       volumes:
         - name: podinfo
           downwardAPI:
@@ -214,15 +216,13 @@ metadata:
   name: doncella
   labels:
     app.kubernetes.io/name: doncella
-    app.kubernetes.io/version: "0.0.1"
+    app.kubernetes.io/version: "3.1.0"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
 spec:
   type: ClusterIP
-  clusterIP: None
   selector:
     app.kubernetes.io/name: doncella
-    app.kubernetes.io/version: "0.0.1"
     app.kubernetes.io/component: api
     app.kubernetes.io/part-of: hotel
   ports:
